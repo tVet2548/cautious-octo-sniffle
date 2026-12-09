@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/ill-auto-solver/replay-v1.schema.json",
+  "title": "ILL Auto-Solver Replay v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "metadata", "inputs"],
+  "properties": {
+    "schema": { "const": "ill-auto-solver/replay-v1" },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["levelId", "levelName", "gdVersion", "physicsHz", "dual", "attempts"],
+      "properties": {
+        "levelId": { "type": "integer", "minimum": 0 },
+        "levelName": { "type": "string", "maxLength": 256 },
+        "gdVersion": { "const": "2.2091" },
+        "physicsHz": { "type": "integer", "enum": [240] },
+        "dual": { "type": "boolean" },
+        "attempts": { "type": "integer", "minimum": 0 },
+        "createdUtc": { "type": "string", "format": "date-time" },
+        "solver": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "inputs": {
+      "type": "array",
+      "maxItems": 1000000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["step", "button", "pressed", "player"],
+        "properties": {
+          "step": { "type": "integer", "minimum": 0 },
+          "button": { "type": "integer", "enum": [1, 2, 3] },
+          "pressed": { "type": "boolean" },
+          "player": { "type": "integer", "enum": [1, 2] }
+        }
+      }
+    }
+  }
+}

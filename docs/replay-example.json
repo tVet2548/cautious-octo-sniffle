@@ -1,0 +1,17 @@
+{
+  "schema": "ill-auto-solver/replay-v1",
+  "metadata": {
+    "levelId": 0,
+    "levelName": "Local test level",
+    "gdVersion": "2.2091",
+    "physicsHz": 240,
+    "dual": false,
+    "attempts": 1,
+    "createdUtc": "2026-12-08T00:00:00Z",
+    "solver": "cognitive-dev"
+  },
+  "inputs": [
+    { "step": 120, "button": 1, "pressed": true, "player": 1 },
+    { "step": 124, "button": 1, "pressed": false, "player": 1 }
+  ]
+}

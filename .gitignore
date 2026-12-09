@@ -1,0 +1,9 @@
+build/
+cmake-build-*/
+.geode/
+*.geode
+*.pdb
+*.ilk
+*.obj
+*.o
+build-*/

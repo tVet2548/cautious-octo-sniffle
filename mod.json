@@ -1,0 +1,37 @@
+{
+  "geode": "6.1.0",
+  "gd": {
+    "win": "2.2091",
+    "android": "2.2091"
+  },
+  "id": "sheldon.ill-auto-solver",
+  "name": "ILL Auto-Solver (Cognitive Edition)",
+  "version": "v0.3.0",
+  "developer": "SHELDON",
+  "description": "Experimental, bounded gameplay search and verified replay tooling for Geometry Dash.",
+  "tags": [
+    "gameplay",
+    "utility",
+    "offline"
+  ],
+  "api": {
+    "include": [
+      "include/*.hpp"
+    ],
+    "include_strip_prefix": "include/"
+  },
+  "settings": {
+    "diagnostic-logging": {
+      "name": "Diagnostic Logging",
+      "description": "Write solver diagnostics to the Geode log file. Disable to reduce logging overhead.",
+      "type": "bool",
+      "default": false
+    },
+    "checkpoint-backtracking": {
+      "name": "Smart Checkpoint Backtracking",
+      "description": "After 60 deaths in the same spatial cell, remove up to two recent practice checkpoints while preserving one.",
+      "type": "bool",
+      "default": true
+    }
+  }
+}
