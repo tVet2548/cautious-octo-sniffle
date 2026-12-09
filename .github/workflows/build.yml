@@ -1,0 +1,195 @@
+name: Geode CI Build
+
+on:
+  push:
+    branches:
+      - "**"
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Source and core tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install Python validators
+        run: python3 -m pip install --disable-pip-version-check jsonschema==4.26.0 PyYAML==6.0.3 Pillow==12.3.0
+
+      - name: Regenerate canonical 512x512 Geode logo
+        run: python3 tools/generate_logo.py
+
+      - name: Validate manifest, replay schema, memory budgets and CI workflow
+        run: |
+          python3 tools/validate-stage2.py
+          python3 tools/validate-stage3.py
+          python3 tools/validate-ci.py
+          python3 tools/test-package-verifier.py
+
+      - name: Compile and run strict core smoke tests
+        run: bash tools/test-core.sh
+
+      - name: Compile and run AddressSanitizer / UndefinedBehaviorSanitizer tests
+        run: bash tools/test-core-sanitized.sh
+
+  build:
+    name: Build ${{ matrix.platform.name }}
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - name: Windows x64
+            runner: windows-latest
+            target: Win64
+          - name: Android ARMv7 (32-bit)
+            runner: ubuntu-latest
+            target: Android32
+          - name: Android ARM64 (64-bit)
+            runner: ubuntu-latest
+            target: Android64
+    runs-on: ${{ matrix.platform.runner }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install logo generator dependency
+        run: python -m pip install --disable-pip-version-check Pillow==12.3.0
+
+      - name: Regenerate canonical 512x512 Geode logo
+        run: python tools/generate_logo.py
+
+      - name: Build Geode mod with pinned 2.2091 bindings
+        id: geode-build
+        uses: geode-sdk/build-geode-mod@dce36b35e1c3d9d8af92347760b12eba3caf4004 # pinned action revision
+        with:
+          sdk: given
+          cli: v4.0.2
+          target: ${{ matrix.platform.target }}
+          bindings: geode-sdk/bindings
+          bindings-ref: c1fc2902d01f85220897d34f06b9fc51eb623368
+          android-min-sdk: 23
+          android-ndk-version: 29.0.14206865
+          build-config: RelWithDebInfo
+          combine: true
+          export-debug: true
+          export-pdb: true
+          use-lto: true
+          use-cpm-cache: true
+
+      - name: Verify Windows package contains its native binary
+        if: matrix.platform.target == 'Win64'
+        shell: pwsh
+        run: >-
+          python tools/verify-geode-build.py
+          --target Win64
+          --package-dir "${{ steps.geode-build.outputs.build-output }}"
+
+      - name: Verify Android package contains its ABI binary
+        if: matrix.platform.target != 'Win64'
+        shell: bash
+        run: |
+          python3 tools/verify-geode-build.py \
+            --target '${{ matrix.platform.target }}' \
+            --package-dir '${{ steps.geode-build.outputs.build-output }}'
+
+  package:
+    name: Merge and package universal .geode
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Merge Windows, Android32 and Android64 packages
+        id: merge
+        uses: geode-sdk/build-geode-mod/combine@dce36b35e1c3d9d8af92347760b12eba3caf4004 # pinned action revision
+        with:
+          cli: v4.0.2
+          delete-artifacts: false
+          zstd: false
+          optimize-pngs: true
+
+      - name: Verify universal package contains all three binaries
+        shell: bash
+        run: |
+          python3 tools/verify-geode-build.py \
+            --target Combined \
+            --package-dir '${{ steps.merge.outputs.build-output }}'
+
+      - name: Create checksummed release bundle
+        shell: bash
+        env:
+          BUILD_COMMIT: ${{ github.sha }}
+          BUILD_REF: ${{ github.ref }}
+          BUILD_RUN: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          find '${{ steps.merge.outputs.build-output }}' -maxdepth 1 -type f -name '*.geode' -exec cp {} dist/ \;
+          test "$(find dist -maxdepth 1 -type f -name '*.geode' | wc -l)" -eq 1
+          {
+            echo "Project: ILL Auto-Solver (Cognitive Edition)"
+            echo "Mod ID: sheldon.ill-auto-solver"
+            echo "Mod version: $(python3 -c 'import json; print(json.load(open("mod.json", encoding="utf-8"))["version"])')"
+            echo "Geode SDK: v6.1.0"
+            echo "Geometry Dash: 2.2091"
+            echo "Targets: Win64, Android32 (armeabi-v7a), Android64 (arm64-v8a)"
+            echo "Commit: ${BUILD_COMMIT}"
+            echo "Ref: ${BUILD_REF}"
+            echo "Workflow run: ${BUILD_RUN}"
+          } > dist/BUILD-INFO.txt
+          (cd dist && sha256sum *.geode > SHA256SUMS)
+          python3 - <<'PYZIP'
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+          out = Path("dist/ILL-Auto-Solver-v0.3.0-universal.zip")
+          with ZipFile(out, "w", compression=ZIP_DEFLATED, compresslevel=9) as archive:
+              for path in sorted(Path("dist").iterdir()):
+                  if path.is_file() and path.name != out.name:
+                      archive.write(path, arcname=path.name)
+          PYZIP
+          echo '--- Release files ---'
+          ls -lh dist
+          echo '--- SHA256 ---'
+          cat dist/SHA256SUMS
+
+      - name: Upload universal .geode and release ZIP
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ILL-Auto-Solver-v0.3.0-universal
+          path: |
+            dist/*.geode
+            dist/*.zip
+            dist/SHA256SUMS
+            dist/BUILD-INFO.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+          
